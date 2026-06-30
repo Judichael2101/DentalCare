@@ -92,7 +92,7 @@ class _MesRendezVousScreenState extends State<MesRendezVousScreen> {
                           const Icon(Icons.medication, size: 20, color: Colors.grey),
                           const SizedBox(width: 8),
                           Text(
-                            "Praticien : Dr. ${rdv.patientNom?.toUpperCase() ?? ''} ${rdv.patientPrenom ?? 'Dentiste'}",
+                            "Praticien : Dr. ${rdv.dentisteNom?.toUpperCase() ?? ''} ${rdv.dentistePrenom ?? 'Dentiste'}",
                             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
                           ),
                         ],
@@ -104,7 +104,7 @@ class _MesRendezVousScreenState extends State<MesRendezVousScreen> {
                           const Icon(Icons.calendar_month, size: 20, color: Colors.grey),
                           const SizedBox(width: 8),
                           Text(
-                            "Date : ${rdv.dateRdv.toIso8601String().split('T')[0]}",
+                            "Date : ${rdv.date}",
                             style: const TextStyle(fontSize: 14),
                           ),
                         ],
@@ -116,7 +116,7 @@ class _MesRendezVousScreenState extends State<MesRendezVousScreen> {
                           const Icon(Icons.access_time, size: 20, color: Colors.grey),
                           const SizedBox(width: 8),
                           Text(
-                            "Horaire : ${rdv.heureDebut} - ${rdv.heureFin}",
+                            "Horaire : ${rdv.heureDebut}",
                             style: const TextStyle(fontSize: 14),
                           ),
                         ],

@@ -1,6 +1,5 @@
 // lib/screens/dentiste/home_dentiste_screen.dart
 import 'package:flutter/material.dart';
-import '../../config/theme.dart';
 import '../../models/rendez_vous.dart';
 import '../../services/auth_service.dart';
 import '../../services/rdv_service.dart';
@@ -314,7 +313,9 @@ class _HomeDentisteScreenState extends State<HomeDentisteScreen> {
                       );
                     }
                   } catch (e) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Erreur : $e"), backgroundColor: Colors.red));
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Erreur : $e"), backgroundColor: Colors.red));
+                    }
                   }
                 },
                 child: const Text("Confirmer l'ouverture", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
@@ -362,7 +363,11 @@ class _HomeDentisteScreenState extends State<HomeDentisteScreen> {
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Consultation validée."), backgroundColor: Colors.green));
                 }
               } catch (e) {
-                print(e);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("Erreur : $e"), backgroundColor: Colors.red),
+                  );
+                }
               }
             },
             child: const Text("Enregistrer le soin", style: TextStyle(color: Colors.white)),

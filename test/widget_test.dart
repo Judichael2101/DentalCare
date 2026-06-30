@@ -1,30 +1,39 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
+// Tests unitaires du modèle RendezVous.
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:dental_care/main.dart';
+import 'package:dental_care/models/rendez_vous.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  group('RendezVous.fromMap', () {
+    test('lit correctement les champs principaux', () {
+      final rdv = RendezVous.fromMap({
+        'id': 'r1',
+        'date': '2026-07-01',
+        'heure_debut': '09:00',
+        'type_soin': 'Détartrage',
+        'statut': 'confirme',
+        'patient_id': 'p1',
+        'dentiste_id': 'd1',
+        'dentiste_nom': 'House',
+        'dentiste_prenom': 'Greg',
+      });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+      expect(rdv.id, 'r1');
+      expect(rdv.date, '2026-07-01');
+      expect(rdv.heureDebut, '09:00');
+      expect(rdv.typeSoin, 'Détartrage');
+      expect(rdv.statut, StatutRdv.confirme);
+      expect(rdv.dentisteNom, 'House');
+    });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    test('retombe sur StatutRdv.confirme pour un statut inconnu', () {
+      final rdv = RendezVous.fromMap({'statut': 'valeur_invalide'});
+      expect(rdv.statut, StatutRdv.confirme);
+    });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    test('le nom du statut est cohérent avec la base (sans accent)', () {
+      expect(StatutRdv.termine.name, 'termine');
+      expect(StatutRdv.confirme.name, 'confirme');
+      expect(StatutRdv.annule.name, 'annule');
+    });
   });
 }

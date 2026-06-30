@@ -3,8 +3,9 @@ enum StatutRdv { confirme, termine, annule }
 
 class RendezVous {
   final String id;
-  final String date; // Format YYYY-MM-DD
+  final String date; // Format YYYY-MM-DD (colonne SQL: date_rdv)
   final String heureDebut;
+  final String? heureFin;
   final String typeSoin;
   final StatutRdv statut;
   final String patientId;
@@ -20,6 +21,7 @@ class RendezVous {
     required this.id,
     required this.date,
     required this.heureDebut,
+    this.heureFin,
     required this.typeSoin,
     required this.statut,
     required this.patientId,
@@ -35,8 +37,9 @@ class RendezVous {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
-      'date': date,
+      'date_rdv': date,
       'heure_debut': heureDebut,
+      'heure_fin': heureFin,
       'type_soin': typeSoin,
       'statut': statut.name,
       'patient_id': patientId,
@@ -47,10 +50,16 @@ class RendezVous {
   }
 
   factory RendezVous.fromMap(Map<String, dynamic> map) {
+    String hhmm(dynamic v) {
+      final s = (v ?? '').toString();
+      return s.length >= 5 ? s.substring(0, 5) : s;
+    }
+
     return RendezVous(
       id: map['id'] ?? '',
-      date: map['date'] ?? '',
-      heureDebut: map['heure_debut'] ?? '',
+      date: map['date_rdv'] ?? map['date'] ?? '',
+      heureDebut: hhmm(map['heure_debut']),
+      heureFin: map['heure_fin'] == null ? null : hhmm(map['heure_fin']),
       typeSoin: map['type_soin'] ?? '',
       statut: StatutRdv.values.firstWhere(
         (e) => e.name == map['statut'],

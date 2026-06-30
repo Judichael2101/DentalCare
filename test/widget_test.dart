@@ -7,8 +7,9 @@ void main() {
     test('lit correctement les champs principaux', () {
       final rdv = RendezVous.fromMap({
         'id': 'r1',
-        'date': '2026-07-01',
-        'heure_debut': '09:00',
+        'date_rdv': '2026-07-01',
+        'heure_debut': '09:00:00',
+        'heure_fin': '09:30:00',
         'type_soin': 'Détartrage',
         'statut': 'confirme',
         'patient_id': 'p1',
@@ -19,7 +20,9 @@ void main() {
 
       expect(rdv.id, 'r1');
       expect(rdv.date, '2026-07-01');
+      // L'heure SQL "09:00:00" est normalisée en "HH:MM".
       expect(rdv.heureDebut, '09:00');
+      expect(rdv.heureFin, '09:30');
       expect(rdv.typeSoin, 'Détartrage');
       expect(rdv.statut, StatutRdv.confirme);
       expect(rdv.dentisteNom, 'House');

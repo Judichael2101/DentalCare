@@ -4,51 +4,86 @@ import 'package:dental_care/models/rendez_vous.dart';
 class RdvService {
   final SupabaseClient supabase = Supabase.instance.client;
 
-  // --- RECHERCHE (Standard - fonctionne avec .eq) ---
+  // --- RECHERCHE ---
   Future<List<Map<String, dynamic>>> recupererDentistes() async {
     final response = await supabase.from('profiles').select().eq('role', 'dentiste');
     return List<Map<String, dynamic>>.from(response);
   }
 
-  /// Récupère les créneaux libres d'un dentiste pour une date, triés par heure.
+  /// Heures déjà prises (rendez-vous non annulés) d'un dentiste à une date.
+  Future<Set<String>> _heuresReservees(String dentisteId, String dateString) async {
+    final rdvs = await supabase
+        .from('rendez_vous')
+        .select('heure_debut, statut')
+        .eq('dentiste_id', dentisteId)
+        .eq('date_rdv', dateString);
+
+    return rdvs
+        .where((e) => e['statut'] != StatutRdv.annule.name)
+        .map((e) => _hhmm(e['heure_debut'] as String))
+        .toSet();
+  }
+
+  /// Créneaux libres d'un dentiste pour une date, triés par heure.
+  /// La table `disponibilites` n'a pas de drapeau `est_libre` : un créneau est
+  /// libre tant qu'aucun rendez-vous non annulé ne l'occupe.
   Future<List<String>> recupererCreneauxLibres(String dentisteId, DateTime date) async {
     final dateString = _formatDate(date);
-    final response = await supabase
+    final dispos = await supabase
         .from('disponibilites')
         .select('heure_debut')
         .eq('dentiste_id', dentisteId)
-        .eq('date', dateString)
-        .eq('est_libre', true)
+        .eq('date_dispo', dateString)
         .order('heure_debut', ascending: true);
 
-    return List<String>.from(response.map((e) => e['heure_debut']));
+    final reservees = await _heuresReservees(dentisteId, dateString);
+
+    final libres = dispos
+        .map((e) => _hhmm(e['heure_debut'] as String))
+        .where((h) => !reservees.contains(h))
+        .toSet()
+        .toList()
+      ..sort();
+    return libres;
   }
 
-  /// Recherche intelligente : renvoie le tout premier créneau disponible
-  /// d'un dentiste (à partir d'aujourd'hui), trié par date puis par heure.
-  /// Renvoie `null` si aucun créneau n'est ouvert.
+  /// Recherche intelligente : renvoie le tout premier créneau disponible d'un
+  /// dentiste (à partir d'aujourd'hui), trié par date puis par heure.
+  /// Renvoie `null` si aucun créneau n'est libre.
   Future<CreneauDisponible?> trouverProchainCreneau(String dentisteId) async {
     final aujourdhui = _formatDate(DateTime.now());
-    final response = await supabase
-        .from('disponibilites')
-        .select('date, heure_debut')
-        .eq('dentiste_id', dentisteId)
-        .eq('est_libre', true)
-        .gte('date', aujourdhui)
-        .order('date', ascending: true)
-        .order('heure_debut', ascending: true)
-        .limit(1);
 
-    if (response.isEmpty) return null;
-    final premier = response.first;
-    return CreneauDisponible(
-      date: DateTime.parse(premier['date']),
-      heure: premier['heure_debut'] as String,
-    );
+    final dispos = await supabase
+        .from('disponibilites')
+        .select('date_dispo, heure_debut')
+        .eq('dentiste_id', dentisteId)
+        .gte('date_dispo', aujourdhui)
+        .order('date_dispo', ascending: true)
+        .order('heure_debut', ascending: true);
+
+    final rdvs = await supabase
+        .from('rendez_vous')
+        .select('date_rdv, heure_debut, statut')
+        .eq('dentiste_id', dentisteId)
+        .gte('date_rdv', aujourdhui);
+
+    final pris = rdvs
+        .where((e) => e['statut'] != StatutRdv.annule.name)
+        .map((e) => '${e['date_rdv']}|${_hhmm(e['heure_debut'] as String)}')
+        .toSet();
+
+    for (final d in dispos) {
+      final date = d['date_dispo'] as String;
+      final heure = _hhmm(d['heure_debut'] as String);
+      if (!pris.contains('$date|$heure')) {
+        return CreneauDisponible(date: DateTime.parse(date), heure: heure);
+      }
+    }
+    return null;
   }
 
-  // --- STREAMS (Syntaxe universelle et robuste) ---
-  // On filtre manuellement après la réception du flux pour éviter les erreurs de compilation du SDK
+  // --- STREAMS ---
+  // On filtre manuellement après réception du flux (syntaxe robuste).
 
   Stream<List<RendezVous>> ecouterRendezVousParDateEtDentiste(DateTime date) {
     final dateString = _formatDate(date);
@@ -58,7 +93,7 @@ class RdvService {
         .from('rendez_vous')
         .stream(primaryKey: ['id'])
         .map((list) => list
-            .where((e) => e['date'] == dateString && e['dentiste_id'] == dentisteId)
+            .where((e) => e['date_rdv'] == dateString && e['dentiste_id'] == dentisteId)
             .map((e) => RendezVous.fromMap(e))
             .toList());
   }
@@ -88,14 +123,13 @@ class RdvService {
             .toList());
   }
 
-  // --- ACTIONS (Écriture) ---
+  // --- ACTIONS ---
 
   Future<void> ajouterDisponibilite({required DateTime date, required String heure}) async {
     await supabase.from('disponibilites').insert({
       'dentiste_id': supabase.auth.currentUser!.id,
-      'date': _formatDate(date),
-      'heure_debut': heure,
-      'est_libre': true,
+      'date_dispo': _formatDate(date),
+      'heure_debut': _hhmm(heure),
     });
   }
 
@@ -106,11 +140,10 @@ class RdvService {
     }).eq('id', rdvId);
   }
 
-  /// Planifie un rendez-vous de façon sûre :
-  /// 1. réserve le créneau (est_libre = false) de manière atomique pour éviter
-  ///    les doubles réservations ;
-  /// 2. insère le rendez-vous avec le bon nom de colonne (`heure_debut`) et le
-  ///    type de soin associé.
+  /// Planifie un rendez-vous de façon sûre. Comme `disponibilites` n'a pas de
+  /// colonne `est_libre`, l'anti double-réservation se fait en vérifiant qu'il
+  /// n'existe pas déjà un rendez-vous non annulé sur ce créneau juste avant
+  /// l'insertion.
   Future<void> planifierRendezVous({
     required String dentisteId,
     required DateTime date,
@@ -119,71 +152,49 @@ class RdvService {
     String? motif,
   }) async {
     final dateString = _formatDate(date);
+    final heureHHMM = _hhmm(heure);
 
-    // Étape 1 : on tente de "prendre" le créneau. Le filtre est_libre == true
-    // garantit qu'un seul patient peut le réserver (anti double-réservation).
-    final creneauxReserves = await supabase
-        .from('disponibilites')
-        .update({'est_libre': false})
-        .eq('dentiste_id', dentisteId)
-        .eq('date', dateString)
-        .eq('heure_debut', heure)
-        .eq('est_libre', true)
-        .select();
-
-    if (creneauxReserves.isEmpty) {
+    final reservees = await _heuresReservees(dentisteId, dateString);
+    if (reservees.contains(heureHHMM)) {
       throw Exception("Ce créneau vient d'être réservé. Merci d'en choisir un autre.");
     }
 
-    // Étape 2 : on crée le rendez-vous.
-    try {
-      await supabase.from('rendez_vous').insert({
-        'patient_id': supabase.auth.currentUser!.id,
-        'dentiste_id': dentisteId,
-        'date': dateString,
-        'heure_debut': heure,
-        'type_soin': typeSoin,
-        'motif': motif,
-        'statut': StatutRdv.confirme.name,
-      });
-    } catch (e) {
-      // En cas d'échec, on relibère le créneau pour ne pas le perdre.
-      await supabase
-          .from('disponibilites')
-          .update({'est_libre': true})
-          .eq('dentiste_id', dentisteId)
-          .eq('date', dateString)
-          .eq('heure_debut', heure);
-      rethrow;
-    }
+    await supabase.from('rendez_vous').insert({
+      'patient_id': supabase.auth.currentUser!.id,
+      'dentiste_id': dentisteId,
+      'date_rdv': dateString,
+      'heure_debut': heureHHMM,
+      'heure_fin': _heurePlus(heureHHMM, 30),
+      'type_soin': typeSoin,
+      'motif': motif,
+      'statut': StatutRdv.confirme.name,
+    });
   }
 
-  /// Annule un rendez-vous et relibère le créneau correspondant.
+  /// Annule un rendez-vous. Le créneau redevient automatiquement disponible
+  /// (il n'est plus masqué par un rendez-vous actif).
   Future<void> annulerRendezVous(String rdvId) async {
-    final rdv = await supabase
-        .from('rendez_vous')
-        .select('dentiste_id, date, heure_debut')
-        .eq('id', rdvId)
-        .single();
-
     await supabase
         .from('rendez_vous')
         .update({'statut': StatutRdv.annule.name}).eq('id', rdvId);
-
-    // On remet le créneau à disposition des autres patients.
-    await supabase
-        .from('disponibilites')
-        .update({'est_libre': true})
-        .eq('dentiste_id', rdv['dentiste_id'])
-        .eq('date', rdv['date'])
-        .eq('heure_debut', rdv['heure_debut']);
   }
 
   String _formatDate(DateTime date) => date.toIso8601String().split('T')[0];
+
+  /// Normalise une heure SQL ("16:30" ou "16:30:00") en "HH:MM".
+  String _hhmm(String heure) => heure.length >= 5 ? heure.substring(0, 5) : heure;
+
+  /// Ajoute [minutes] minutes à une heure "HH:MM" et renvoie "HH:MM".
+  String _heurePlus(String heure, int minutes) {
+    final parts = heure.split(':');
+    final total = int.parse(parts[0]) * 60 + int.parse(parts[1]) + minutes;
+    final h = (total ~/ 60) % 24;
+    final m = total % 60;
+    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+  }
 }
 
-/// Petit modèle décrivant un créneau disponible (utilisé par la recherche
-/// intelligente du prochain créneau).
+/// Petit modèle décrivant un créneau disponible (recherche intelligente).
 class CreneauDisponible {
   final DateTime date;
   final String heure;
